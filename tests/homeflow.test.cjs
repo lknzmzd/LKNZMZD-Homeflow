@@ -26,7 +26,7 @@ function boot(seed) {
     alert() {}, confirm: () => true,
     Intl, Date, Number, String, Object, Array, Math, JSON, Map, Set,
   };
-  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview};render()})();');
+  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,canChangeCurrency};render()})();');
   assert.notEqual(source, match[1], 'test hook must be injected');
   vm.runInNewContext(source, sandbox, { timeout: 1000 });
   return sandbox.__homeflowTest;
@@ -86,4 +86,15 @@ test('rejects broken utility payment links', () => {
 test('rejects invalid meter reading', () => {
   const d = sample(); d.meters.push({ id: 'm1', type: 'Gas', date: '2026-12-10', value: -2 });
   assert.throws(() => boot().validateBackup(d), /Invalid meter reading/);
+});
+
+test('currency change is allowed only before monetary records exist', () => {
+  const app = boot();
+  assert.equal(app.canChangeCurrency('USD'), true);
+  app.data.expenses.push(expense());
+  assert.equal(app.canChangeCurrency('USD'), false);
+  assert.equal(app.canChangeCurrency('EUR'), true);
+  app.data.expenses.length = 0;
+  app.data.utilities.push(bill());
+  assert.equal(app.canChangeCurrency('GBP'), false);
 });

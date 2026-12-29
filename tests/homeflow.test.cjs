@@ -1,0 +1,89 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
+const match = html.match(/<script>([\s\S]*?)<\/script>/);
+assert.ok(match, 'Homeflow inline script must exist');
+
+function boot(seed) {
+  const elements = new Map();
+  const storage = new Map();
+  if (seed) storage.set('lknzmzd.homeflow.v1', JSON.stringify(seed));
+  const document = {
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, { innerHTML: '', textContent: '', onclick: null, onchange: null });
+      return elements.get(id);
+    },
+    addEventListener() {},
+  };
+  const sandbox = {
+    document,
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+    crypto: { randomUUID: () => 'generated-id' },
+    alert() {}, confirm: () => true,
+    Intl, Date, Number, String, Object, Array, Math, JSON, Map, Set,
+  };
+  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview};render()})();');
+  assert.notEqual(source, match[1], 'test hook must be injected');
+  vm.runInNewContext(source, sandbox, { timeout: 1000 });
+  return sandbox.__homeflowTest;
+}
+const sample = () => ({
+  expenses: [], utilities: [], meters: [], tasks: [], shopping: [],
+  settings: { home: 'Test household', currency: 'EUR', budget: 1000 }
+});
+const expense = (id = 'e1') => ({ id, name: 'Rent', category: 'Rent', date: '2026-12-01', amount: 500, repeat: 'none' });
+const bill = (id = 'b1') => ({ id, name: 'Electricity', type: 'Electricity', due: '2026-12-15', amount: 80, paid: false });
+
+test('fresh app boots and renders dashboard', () => {
+  const app = boot();
+  assert.equal(app.data.expenses.length, 0);
+  assert.match(app.overview(), /Monthly spending/);
+});
+test('recurring expense is counted in later months, not earlier months', () => {
+  const d = sample();
+  d.expenses.push({ ...expense(), repeat: 'monthly' });
+  const app = boot(d);
+  assert.equal(app.monthlyExpenses('2026-11').length, 0);
+  assert.equal(app.monthlyExpenses('2026-12').length, 1);
+  assert.equal(app.monthlyExpenses('2027-01').length, 1);
+});
+test('utility payment creates exactly one linked expense and reversal removes it', () => {
+  const d = sample(); d.utilities.push(bill());
+  const app = boot(d); const b = app.data.utilities[0];
+  app.payBill(b);
+  app.payBill(b);
+  assert.equal(app.data.expenses.length, 1);
+  assert.equal(app.data.expenses[0].utilityBillId, b.id);
+  assert.equal(b.linkedExpenseId, app.data.expenses[0].id);
+  assert.equal(app.validateBackup(app.data), true);
+  app.unpayBill(b);
+  assert.equal(b.paid, false);
+  assert.equal(app.data.expenses.length, 0);
+  assert.equal(app.validateBackup(app.data), true);
+});
+test('valid v1 backup without meters remains compatible', () => {
+  const d = sample(); delete d.meters;
+  assert.equal(boot().validateBackup(d), true);
+});
+test('rejects duplicate IDs across collections', () => {
+  const d = sample(); d.expenses.push(expense('same')); d.utilities.push(bill('same'));
+  assert.throws(() => boot().validateBackup(d), /Duplicate/);
+});
+test('rejects invalid amounts and dates', () => {
+  const d = sample(); d.expenses.push({ ...expense(), amount: -1 });
+  assert.throws(() => boot().validateBackup(d), /Invalid expense/);
+  d.expenses[0] = { ...expense(), date: 'not-a-date' };
+  assert.throws(() => boot().validateBackup(d), /Invalid expense/);
+});
+test('rejects broken utility payment links', () => {
+  const d = sample(); d.utilities.push({ ...bill(), paid: true, linkedExpenseId: 'missing' });
+  assert.throws(() => boot().validateBackup(d), /Broken utility payment link/);
+});
+test('rejects invalid meter reading', () => {
+  const d = sample(); d.meters.push({ id: 'm1', type: 'Gas', date: '2026-12-10', value: -2 });
+  assert.throws(() => boot().validateBackup(d), /Invalid meter reading/);
+});

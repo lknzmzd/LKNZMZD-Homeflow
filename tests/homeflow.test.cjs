@@ -8,7 +8,7 @@ const html = fs.readFileSync(require('node:path').join(__dirname, '..', 'index.h
 const match = html.match(/<script>([\s\S]*?)<\/script>/);
 assert.ok(match, 'Homeflow inline script must exist');
 
-function boot(seed) {
+function boot(seed, failWrites = false) {
   const elements = new Map();
   const storage = new Map();
   if (seed) storage.set('lknzmzd.homeflow.v1', JSON.stringify(seed));
@@ -21,12 +21,12 @@ function boot(seed) {
   };
   const sandbox = {
     document,
-    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => { if (failWrites) throw new Error('QuotaExceededError'); storage.set(key, value); } },
     crypto: { randomUUID: () => 'generated-id' },
     alert() {}, confirm: () => true,
     Intl, Date, Number, String, Object, Array, Math, JSON, Map, Set,
   };
-  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,canChangeCurrency};render()})();');
+  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,canChangeCurrency,save};render()})();');
   assert.notEqual(source, match[1], 'test hook must be injected');
   vm.runInNewContext(source, sandbox, { timeout: 1000 });
   return sandbox.__homeflowTest;
@@ -97,4 +97,13 @@ test('currency change is allowed only before monetary records exist', () => {
   app.data.expenses.length = 0;
   app.data.utilities.push(bill());
   assert.equal(app.canChangeCurrency('GBP'), false);
+});
+
+test('storage failure rolls back unsaved changes without losing prior records', () => {
+  const d = sample(); d.expenses.push(expense());
+  const app = boot(d, true);
+  app.data.expenses.push({ ...expense('e2'), amount: 25 });
+  assert.equal(app.save(), false);
+  assert.equal(app.data.expenses.length, 1);
+  assert.equal(app.data.expenses[0].id, 'e1');
 });

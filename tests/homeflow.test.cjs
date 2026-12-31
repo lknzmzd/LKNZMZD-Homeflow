@@ -26,7 +26,7 @@ function boot(seed, failWrites = false) {
     alert() {}, confirm: () => true,
     Intl, Date, Number, String, Object, Array, Math, JSON, Map, Set,
   };
-  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,canChangeCurrency,save};render()})();');
+  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,setSelectedMonth:ym=>{selectedMonth=ym},canChangeCurrency,save};render()})();');
   assert.notEqual(source, match[1], 'test hook must be injected');
   vm.runInNewContext(source, sandbox, { timeout: 1000 });
   return sandbox.__homeflowTest;
@@ -121,4 +121,17 @@ test('historical spending excludes one-time expenses from other months', () => {
   const app = boot(d);
   assert.equal(app.monthlyExpenses('2026-12').length, 1);
   assert.equal(app.monthlyExpenses('2027-01').length, 0);
+});
+
+test('historical dashboard excludes live utility, maintenance, and shopping alerts', () => {
+  const d = sample();
+  d.utilities.push(bill());
+  d.tasks.push({ id: 't1', title: 'Replace filter', due: '2026-12-20', priority: 'Normal', done: false });
+  d.shopping.push({ id: 's1', name: 'Milk', quantity: '1', done: false });
+  const app = boot(d);
+  app.setSelectedMonth('2025-01');
+  const historical = app.overview();
+  assert.match(historical, /Historical views show recorded spending/);
+  assert.doesNotMatch(historical, /Replace filter|Milk|Due 2026-12-15/);
+  assert.match(historical, /Unpaid utility bills/);
 });

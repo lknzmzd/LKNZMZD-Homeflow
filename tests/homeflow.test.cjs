@@ -26,7 +26,7 @@ function boot(seed, failWrites = false) {
     alert() {}, confirm: () => true,
     Intl, Date, Number, String, Object, Array, Math, JSON, Map, Set,
   };
-  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,canChangeCurrency,save};render()})();');
+  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,canChangeCurrency,save};render()})();');
   assert.notEqual(source, match[1], 'test hook must be injected');
   vm.runInNewContext(source, sandbox, { timeout: 1000 });
   return sandbox.__homeflowTest;
@@ -106,4 +106,19 @@ test('storage failure rolls back unsaved changes without losing prior records', 
   assert.equal(app.save(), false);
   assert.equal(app.data.expenses.length, 1);
   assert.equal(app.data.expenses[0].id, 'e1');
+});
+
+test('month navigation handles year boundaries and leap years', () => {
+  const app = boot();
+  assert.equal(app.shiftMonth('2026-12', 1), '2027-01');
+  assert.equal(app.shiftMonth('2027-01', -1), '2026-12');
+  assert.equal(app.shiftMonth('2024-02', 1), '2024-03');
+  assert.equal(app.shiftMonth('2024-03', -1), '2024-02');
+});
+test('historical spending excludes one-time expenses from other months', () => {
+  const d = sample();
+  d.expenses.push(expense());
+  const app = boot(d);
+  assert.equal(app.monthlyExpenses('2026-12').length, 1);
+  assert.equal(app.monthlyExpenses('2027-01').length, 0);
 });

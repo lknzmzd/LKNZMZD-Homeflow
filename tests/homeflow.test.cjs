@@ -26,7 +26,7 @@ function boot(seed, failWrites = false) {
     alert() {}, confirm: () => true,
     Intl, Date, Number, String, Object, Array, Math, JSON, Map, Set,
   };
-  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,setSelectedMonth:ym=>{selectedMonth=ym},canChangeCurrency,save};render()})();');
+  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,updateExpense,setSelectedMonth:ym=>{selectedMonth=ym},canChangeCurrency,save};render()})();');
   assert.notEqual(source, match[1], 'test hook must be injected');
   vm.runInNewContext(source, sandbox, { timeout: 1000 });
   return sandbox.__homeflowTest;
@@ -134,4 +134,26 @@ test('historical dashboard excludes live utility, maintenance, and shopping aler
   assert.match(historical, /Historical views show recorded spending/);
   assert.doesNotMatch(historical, /Replace filter|Milk|Due 2026-12-15/);
   assert.match(historical, /Unpaid utility bills/);
+});
+
+test('standalone expense can be edited without changing its ID', () => {
+  const d = sample(); d.expenses.push(expense());
+  const app = boot(d);
+  assert.equal(app.updateExpense('e1', {name:'Updated rent',category:'Rent',date:'2027-01-02',amount:'650',repeat:'monthly'}), true);
+  assert.equal(app.data.expenses[0].id, 'e1');
+  assert.equal(app.data.expenses[0].amount, 650);
+  assert.equal(app.monthlyExpenses('2026-12').length, 0);
+  assert.equal(app.monthlyExpenses('2027-02').length, 1);
+});
+test('editing rejects invalid input without mutating original record', () => {
+  const d = sample(); d.expenses.push(expense());
+  const app = boot(d);
+  assert.equal(app.updateExpense('e1',{name:'',category:'Rent',date:'2026-12-01',amount:50,repeat:'none'}), false);
+  assert.equal(app.data.expenses[0].name, 'Rent');
+});
+test('linked utility expenses cannot be edited independently', () => {
+  const d = sample(); d.expenses.push({...expense(),utilityBillId:'b1'});
+  const app = boot(d);
+  assert.equal(app.updateExpense('e1',{name:'Tampered',category:'Other',date:'2026-12-01',amount:10,repeat:'none'}), false);
+  assert.equal(app.data.expenses[0].name, 'Rent');
 });

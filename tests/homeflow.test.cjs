@@ -26,7 +26,7 @@ function boot(seed, failWrites = false) {
     alert() {}, confirm: () => true,
     Intl, Date, Number, String, Object, Array, Math, JSON, Map, Set,
   };
-  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,updateExpense,setSelectedMonth:ym=>{selectedMonth=ym},canChangeCurrency,save};render()})();');
+  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,updateExpense,updateUtility,setSelectedMonth:ym=>{selectedMonth=ym},canChangeCurrency,save};render()})();');
   assert.notEqual(source, match[1], 'test hook must be injected');
   vm.runInNewContext(source, sandbox, { timeout: 1000 });
   return sandbox.__homeflowTest;
@@ -156,4 +156,34 @@ test('linked utility expenses cannot be edited independently', () => {
   const app = boot(d);
   assert.equal(app.updateExpense('e1',{name:'Tampered',category:'Other',date:'2026-12-01',amount:10,repeat:'none'}), false);
   assert.equal(app.data.expenses[0].name, 'Rent');
+});
+
+test('editing a paid utility updates linked expense without changing payment date', () => {
+  const d = sample(); d.utilities.push(bill());
+  const app = boot(d); const b = app.data.utilities[0];
+  app.payBill(b);
+  const originalExpenseId = b.linkedExpenseId, originalDate = b.paidDate;
+  assert.equal(app.updateUtility('b1',{name:'New provider',type:'Internet',due:'2027-01-15',amount:'125.50'}),true);
+  assert.equal(b.id,'b1');
+  assert.equal(b.linkedExpenseId,originalExpenseId);
+  assert.equal(b.paidDate,originalDate);
+  assert.equal(app.linkedExpense(b).amount,125.5);
+  assert.equal(app.linkedExpense(b).name,'New provider');
+  assert.equal(app.linkedExpense(b).category,'Internet');
+  assert.equal(app.linkedExpense(b).date,originalDate);
+  assert.equal(app.validateBackup(app.data),true);
+});
+test('editing an unpaid bill does not create an expense', () => {
+  const d = sample(); d.utilities.push(bill());
+  const app = boot(d);
+  assert.equal(app.updateUtility('b1',{name:'Gas',type:'Gas',due:'2027-02-01',amount:40}),true);
+  assert.equal(app.data.expenses.length,0);
+  assert.equal(app.data.utilities[0].amount,40);
+});
+test('invalid bill corrections do not mutate paid bills or expenses', () => {
+  const d = sample(); d.utilities.push(bill());
+  const app = boot(d); app.payBill(app.data.utilities[0]);
+  const before = JSON.stringify(app.data);
+  assert.equal(app.updateUtility('b1',{name:'Invalid',type:'Gas',due:'invalid',amount:40}),false);
+  assert.equal(JSON.stringify(app.data),before);
 });

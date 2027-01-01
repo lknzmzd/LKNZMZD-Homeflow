@@ -26,7 +26,7 @@ function boot(seed, failWrites = false) {
     alert() {}, confirm: () => true,
     Intl, Date, Number, String, Object, Array, Math, JSON, Map, Set,
   };
-  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,updateExpense,updateUtility,setSelectedMonth:ym=>{selectedMonth=ym},canChangeCurrency,save};render()})();');
+  const source = match[1].replace(/;render\(\)\}\)\(\);\s*$/, ';globalThis.__homeflowTest={get data(){return data},validateBackup,monthlyExpenses,payBill,unpayBill,linkedExpense,overview,shiftMonth,monthlyReport,updateExpense,updateUtility,setSelectedMonth:ym=>{selectedMonth=ym},canChangeCurrency,save};render()})();');
   assert.notEqual(source, match[1], 'test hook must be injected');
   vm.runInNewContext(source, sandbox, { timeout: 1000 });
   return sandbox.__homeflowTest;
@@ -186,4 +186,26 @@ test('invalid bill corrections do not mutate paid bills or expenses', () => {
   const before = JSON.stringify(app.data);
   assert.equal(app.updateUtility('b1',{name:'Invalid',type:'Gas',due:'invalid',amount:40}),false);
   assert.equal(JSON.stringify(app.data),before);
+});
+
+test('monthly report compares recorded and recurring expenses across months', () => {
+  const d = sample();
+  d.expenses.push({ ...expense('rent'), repeat: 'monthly' });
+  d.expenses.push({ ...expense('food'), name: 'Food', category: 'Groceries', date: '2027-01-05', amount: 100 });
+  const app = boot(d);
+  const report = app.monthlyReport('2027-01');
+  assert.equal(report.previousTotal, 500);
+  assert.equal(report.total, 600);
+  assert.equal(report.difference, 100);
+  assert.equal(report.percent, 20);
+  assert.equal(report.categories.Rent, 500);
+  assert.equal(report.categories.Groceries, 100);
+});
+test('monthly report avoids division by zero for empty previous month', () => {
+  const d = sample();
+  d.expenses.push({ ...expense(), date: '2027-01-05' });
+  const report = boot(d).monthlyReport('2027-01');
+  assert.equal(report.previousTotal, 0);
+  assert.equal(report.percent, null);
+  assert.equal(report.difference, 500);
 });
